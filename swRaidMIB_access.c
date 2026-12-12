@@ -82,6 +82,19 @@ static void ClearFile(void)
 
 
 /*
+ * Recognize supported RAID member device prefixes.
+ */
+static int IsRaidUnit(const char *token)
+{
+  return(strncmp(token, "sd", 2) == 0 ||
+         strncmp(token, "hd", 2) == 0 ||
+         strncmp(token, "nv", 2) == 0 ||
+         strncmp(token, "dm", 2) == 0 ||
+         strncmp(token, "vd", 2) == 0);
+}
+
+
+/*
  * Parse the current input line
  */
 static int ParseLine(struct input_line *linep, char *buf)
@@ -141,14 +154,14 @@ static int ParseLine(struct input_line *linep, char *buf)
 		case 3:
 			/* check personality (optional) */
 			lineidx++;
-			if ((cp[0] != 's' && cp[0] != 'h') || cp[1] != 'd') {
+			if (!IsRaidUnit(cp)) {
 				linep->swRaidPersonality = cp;
 				linep->swRaidPersonality_len = toklen;
 				break;
 			}
 			/* fall through */
 		case 4:
-			if ((cp[0] != 's' && cp[0] != 'h') || cp[1] != 'd')
+			if (!IsRaidUnit(cp))
 				lineidx++;
 			else {
 				linep->swRaidUnitCount++;
