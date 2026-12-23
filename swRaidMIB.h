@@ -8,7 +8,7 @@
 /*
  * other required module components
  */
-config_require(swRaidMIB_access)
+#include "swRaidMIB_access.h"
 
 
 /*
@@ -21,7 +21,8 @@ config_require(swRaidMIB_access)
  * function declarations 
  */
 void                 init_swRaidMIB(void);
-void                 initialize_table_swRaidTable(void);
+void                 shutdown_swRaidMIB(void);
+void                 initialize_table_swRaidTable(netsnmp_cache *cache);
 Netsnmp_Node_Handler swRaidTable_handler;
 Netsnmp_Node_Handler swRaidErrorFlag_handler;
 Netsnmp_Node_Handler swRaidErrMessage_handler;
