@@ -264,6 +264,7 @@ int swRaidMIB_load(netsnmp_cache *cache, void *vmagic)
   int                linecount;
 
   DEBUGMSGTL(("swRaidMIB", "Loading mdstat file into cache.\n"));
+  DEBUGMSGTL(("swRaidMIB", "PATH_MDSTAT=%s\n", PATH_MDSTAT));
 
   /*
    * Clear old file contents

@@ -10,10 +10,37 @@
 #include "swRaidMIB_access.h"
 
 
+/* Each registration needs its own handler, but all read the same rows. */
+static void attach_cache(netsnmp_handler_registration *reg, netsnmp_cache *cache)
+{
+  netsnmp_mib_handler *handler = netsnmp_cache_handler_get(cache);
+
+  if (!handler || netsnmp_inject_handler(reg, handler) != SNMPERR_SUCCESS) {
+    snmp_log(LOG_ERR, "Cannot attach swRaidMIB cache to %s\n", reg->handlerName);
+    if (handler)
+      netsnmp_handler_free(handler);
+    return;
+  }
+  netsnmp_cache_handler_owns_cache(handler);
+}
+
+/* Reviewer scratch experiment (not part of the reviewed revision): the dlmod
+ * loader calls shutdown_<name>() before dlclose(). Release the registrations,
+ * and with them the shared cache, while the module is still mapped. */
+static netsnmp_handler_registration *table_reg, *flag_reg, *msg_reg;
+
+void shutdown_swRaidMIB(void)
+{
+  if (table_reg) { netsnmp_unregister_handler(table_reg); table_reg = NULL; }
+  if (flag_reg)  { netsnmp_unregister_handler(flag_reg);  flag_reg = NULL; }
+  if (msg_reg)   { netsnmp_unregister_handler(msg_reg);   msg_reg = NULL; }
+}
+
+
 /*
  * Initialize the swRaidTable table by defining its contents and how it's structured
  */
-void initialize_table_swRaidTable(void)
+void initialize_table_swRaidTable(netsnmp_cache *cache)
 {
   static oid swRaidTable_oid[] = { SWRAIDTABLE_OID };
   netsnmp_table_registration_info *table_info;
@@ -61,10 +88,14 @@ void initialize_table_swRaidTable(void)
    */
   iinfo->table_reginfo = table_info;
 
-  /*
-   * registering the table with the master agent
-   */
-  netsnmp_register_table_iterator(my_handler, iinfo);
+  /* Registration prepends the iterator. Prepend the cache last so it
+   * loads mdstat before the iterator tries to select the first row. */
+  if (netsnmp_register_table_iterator(my_handler, iinfo) == MIB_REGISTERED_OK) {
+    table_reg = my_handler;
+    attach_cache(my_handler, cache);
+  }
+  else
+    snmp_log(LOG_ERR, "Cannot register swRaidTable\n");
 }
 
 
@@ -77,35 +108,45 @@ void init_swRaidMIB(void)
   static oid swRaidErrorFlag_oid[] = { SWRAIDERRORFLAG_OID };
   static oid swRaidErrMessage_oid[] = { SWRAIDERRMESSAGE_OID };
 
+  netsnmp_handler_registration *reg;
+  netsnmp_cache *cache;
+
   DEBUGMSGTL(("swRaidMIB", "Initializing swRaidMIB\n"));
 
-  /*
-   * Perform swRaidMIB one-time module initialization.
-   */
-  netsnmp_register_scalar(netsnmp_create_handler_registration
-                          ("swRaidErrorFlag", swRaidErrorFlag_handler,
-                           swRaidErrorFlag_oid,
-                           OID_LENGTH(swRaidErrorFlag_oid),
-                           HANDLER_CAN_RONLY));
-  netsnmp_register_scalar(netsnmp_create_handler_registration
-                          ("swRaidErrMessage", swRaidErrMessage_handler,
-                           swRaidErrMessage_oid,
-                           OID_LENGTH(swRaidErrMessage_oid),
-                           HANDLER_CAN_RONLY));
+  cache = netsnmp_cache_create(SWRAID_CACHE_TIMEOUT, swRaidMIB_load,
+                               swRaidMIB_free, swRaidMIB_oid,
+                               OID_LENGTH(swRaidMIB_oid));
+  if (!cache) {
+    snmp_log(LOG_ERR, "Cannot create swRaidMIB cache\n");
+    return;
+  }
 
   /*
-   * here we initialize all the tables we're planning on supporting
+   * Load the cache now, so that the first request is answered from it. If
+   * /proc/mdstat cannot be read yet, register the handlers anyway: every
+   * request repeats the load until it succeeds.
    */
-  initialize_table_swRaidTable();
+  if (netsnmp_cache_check_and_reload(cache) != SNMPERR_SUCCESS)
+    snmp_log(LOG_WARNING, "mdstat cache not loaded during initialization; "
+             "each request repeats the attempt\n");
 
-  /*
-   * initialize the cache handler for the entire swRaidMIB branch
-   */
-  netsnmp_register_cache_handler(netsnmp_create_handler_registration
-                                 ("swRaidMIBCache", NULL,
-                                  swRaidMIB_oid, OID_LENGTH(swRaidMIB_oid), 0),
-                                 SWRAID_CACHE_TIMEOUT,
-                                 swRaidMIB_load, swRaidMIB_free);
+  initialize_table_swRaidTable(cache);
+
+  reg = netsnmp_create_handler_registration("swRaidErrorFlag", swRaidErrorFlag_handler,
+          swRaidErrorFlag_oid, OID_LENGTH(swRaidErrorFlag_oid), HANDLER_CAN_RONLY);
+  if (reg && netsnmp_register_scalar(reg) == MIB_REGISTERED_OK) {
+    flag_reg = reg;
+    attach_cache(reg, cache);
+  } else
+    snmp_log(LOG_ERR, "Cannot register swRaidErrorFlag\n");
+
+  reg = netsnmp_create_handler_registration("swRaidErrMessage", swRaidErrMessage_handler,
+          swRaidErrMessage_oid, OID_LENGTH(swRaidErrMessage_oid), HANDLER_CAN_RONLY);
+  if (reg && netsnmp_register_scalar(reg) == MIB_REGISTERED_OK) {
+    msg_reg = reg;
+    attach_cache(reg, cache);
+  } else
+    snmp_log(LOG_ERR, "Cannot register swRaidErrMessage\n");
 }
 
 
@@ -288,4 +329,3 @@ int swRaidErrMessage_handler(netsnmp_mib_handler *handler,
 
   return SNMP_ERR_NOERROR;
 }
-

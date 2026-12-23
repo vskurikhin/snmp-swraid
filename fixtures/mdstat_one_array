@@ -1,0 +1,10 @@
+Personalities : [raid1]
+md2 : active raid1 sdc1[1] sdd1[0]
+      523904 blocks super ex:/1.2 [2/2] [UU]
+      bitmap: 0/5 pages [0KB], 128KB chunk
+
+md0 : active raid1 nvme0n1p1[1] nvme0n2p1[0]
+      524288 blocks super ex:/1.2 [2/2] [UU]
+      bitmap: 0/5 pages [0KB], 128KB chunk
+
+unused devices: none
